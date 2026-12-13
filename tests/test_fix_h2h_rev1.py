@@ -32,9 +32,9 @@ def test_hide_on_a_running_helper_still_sends_hide(monkeypatch, isolated_home):
     assert g.hide() and proc.lines()[-1] == {"op": "hide"}
 
 
-# --- finding 2: set_value reports text only by length, and logs the identifier ------------------
+# --- finding 2: set_value reports text and logs identifiers only by length ------------------
 
-def test_set_value_does_not_echo_pre_edit_text_and_logs_the_identifier(slider, monkeypatch):
+def test_set_value_does_not_echo_pre_edit_text_and_logs_only_identifier_length(slider, monkeypatch):
     slider.v = "private note"
     monkeypatch.setattr(ax, "set_value", lambda e, v: (setattr(e, "v", v), (True, "ok"))[1])
     r = out(_call("set_value", {"value": "secret two", "app": "TextEdit", "identifier": "First Text View"}))
@@ -43,7 +43,8 @@ def test_set_value_does_not_echo_pre_edit_text_and_logs_the_identifier(slider, m
     assert r["previous_value_len"] == 12 and r["new_value_len"] == 10 and "value" not in r["element"]
     log = [json.loads(line) for line in (safety.home() / "actions.log").read_text().splitlines()]
     entry = next(e for e in log if e.get("tool") == "set_value")
-    assert "First Text View" in json.dumps(entry)
+    assert entry["args"]["identifier_len"] == len("First Text View")
+    assert "First Text View" not in json.dumps(entry)
 
 
 def test_set_value_on_a_number_still_shows_the_numbers(slider):

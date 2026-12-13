@@ -20,8 +20,9 @@ running server process. `<owner>` has every character outside `A-Za-z0-9_.-` rep
   so check that the pid is alive (see "Stalled").
 - **Privacy:** typed text, set values and screenshots are left out. `detail` comes from an allowlist of
   argument keys, typed text appears only as "N chars", and a single-character `key()` combo
-  (typing one key at a time) appears as `<char>`. App names, element labels and thread ids can
-  still be sensitive. The folder is mode 0700.
+  (typing one key at a time) appears as `<char>`. Search text, element titles, identifiers
+  and menu paths are omitted from the summary. App names, shortcuts, refusal details and
+  thread ids can still be sensitive. The folder is mode 0700.
 
 ## Fields
 
@@ -38,7 +39,7 @@ running server process. `<owner>` has every character outside `A-Za-z0-9_.-` rep
 | `t3_model` | string? | The thread's model id as T3 reports it (`claude-opus-5-5`, `gemini-4-neon`), absent when unknown. Follows a mid-thread model switch. Added in schema 1, optional |
 | `tool` | string? | Current or last tool (`click`, `set_value`, `wait`…) |
 | `target_app` | string? | App being driven (`Lightroom Classic`) |
-| `detail` | string? | Short safe summary, ≤ 80 chars: `set_value Exposure · Lightroom Classic` |
+| `detail` | string? | Short safe summary, ≤ 80 chars: `set_value · Lightroom Classic` |
 | `wait_reason` | string? | When `waiting`: `human_active` (waiting for the person to go idle), `element` (a window or element to appear), `timer` (a pause) |
 | `note` | string? | Optional text for the wait |
 | `reason` | string? | When `stopped` or `refused`: why, ≤ 120 chars |
@@ -88,7 +89,7 @@ All ids below are synthetic.
  "t3_environment_id": "00000000-0000-4000-8000-000000000002",
  "t3_provider": "claudeAgent", "t3_model": "claude-opus-5-5",
  "tool": "set_value", "target_app": "Lightroom Classic",
- "detail": "set_value Exposure · Lightroom Classic", "wait_reason": "human_active",
+ "detail": "set_value · Lightroom Classic", "wait_reason": "human_active",
  "started_at": 1764484212.1, "updated_at": 1764484215.0, "progress_at": 1764484214.9,
  "server_started_at": 1764483000.0, "lock_held": true, "lock_acquired_at": 1764484100.2,
  "actions": [{"tool": "screenshot", "app": "Lightroom Classic", "result": "ok", "time": 1764484200.0}]}

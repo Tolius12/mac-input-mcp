@@ -789,10 +789,10 @@ def _act(tool: str, args: dict, do, **kw):
         elif msg.startswith("STOPPED"):
             st.refused(msg, state="stopped")
         else:
-            st.finish(f"error: {msg}")
+            st.finish(f"error: {type(e).__name__}")
         raise
     except BaseException as e:
-        st.finish(f"error: {type(e).__name__}: {e}")
+        st.finish(f"error: {type(e).__name__}")
         raise
     st.finish("ok")
     return res
@@ -1363,12 +1363,12 @@ def wait(seconds: float = 0, app: str = "", text: str = "", timeout: float = 10)
         raise ValueError("wait with text needs app.")
     info = _read("wait", {"app": app, "text_len": len(text)}, lambda: _app_read(app))
     st = status.get()
-    st.begin("wait", {"title": text}, info["name"])
+    st.begin("wait", {"text_len": len(text)}, info["name"])
     st.waiting("element")
     try:
         res = _wait_for_text(info, text, timeout)
     except BaseException as e:
-        st.finish(f"error: {e}")
+        st.finish(f"error: {type(e).__name__}")
         raise
     st.finish("found" if res.get("found") else "timeout")
     return [_text(res)]

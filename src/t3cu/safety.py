@@ -766,7 +766,11 @@ def audit(tool: str, args: dict, front_app: str | None, result: str = "ok", targ
 
 
 _TITLES_OMITTED = "[window titles omitted]"
-_TITLE_CUTS = (
+_RESULT_CUTS = (
+    # Drop caller-supplied searches, menu labels and local paths before truncating.
+    (re.compile(r"No window titled like .*", re.S), "No window titled like " + _TITLES_OMITTED),
+    (re.compile(r"(menu (?:path|item)) .*", re.I | re.S), r"\1 [labels omitted]"),
+    (re.compile(r"Kill switch is on \(.*", re.S), "Kill switch is on"),
     # (pattern, what stays): the messages that quote an app's window titles
     (re.compile(r" Windows: .*", re.S), " " + _TITLES_OMITTED),              # window_id_by_title
     (re.compile(r"Several windows match.*", re.S), "Several windows match " + _TITLES_OMITTED),
@@ -777,11 +781,10 @@ _TITLE_CUTS = (
 
 
 def scrub_result(s: str) -> str:
-    """An audit result without the window titles a refusal or stop message quotes (document
-    names are private; the caller still gets the full message), whitespace collapsed, at most
-    200 characters."""
+    """Remove sensitive details from audit and status messages before shortening them.
+    The caller still gets the full message."""
     s = str(s)
-    for pat, keep in _TITLE_CUTS:
+    for pat, keep in _RESULT_CUTS:
         s = pat.sub(keep, s)
     s = " ".join(s.split())
     return s if len(s) <= 200 else s[:199] + "…"
@@ -790,6 +793,9 @@ def scrub_result(s: str) -> str:
 def _audit(tool: str, args: dict, front_app: str | None, result: str, target_app: str | None) -> None:
     result = scrub_result(result)
     args = dict(args or {})
+    for key in ("text", "value", "title", "identifier", "window", "path"):
+        if args.get(key) not in (None, ""):
+            args[key + "_len"] = len(str(args.pop(key)))
     mode = args.pop("mode", None)
     rec = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "owner": owner(), "pid": os.getpid(),
            "tool": tool, "args": args, "frontmost": front_app, "result": result, **t3_fields()}

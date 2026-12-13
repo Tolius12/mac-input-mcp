@@ -25,7 +25,7 @@ named here. Inside the MCP registration and the agent skill, the server is calle
 
 ## Requirements
 
-- macOS and Python 3.10
+- macOS and Python 3.11 or newer (tested on Python 3.12)
 - An MCP client that can launch a stdio server
 - macOS permissions for the app that launches the server (see [Permissions](#permissions))
 
@@ -36,7 +36,7 @@ named here. Inside the MCP registration and the agent skill, the server is calle
 ```sh
 git clone https://github.com/Tolius12/mac-input-mcp.git
 cd mac-input-mcp
-python3.10 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
@@ -323,8 +323,10 @@ dialog hosts over it. An `ATTENTION` line asks the agent to inspect them before 
 ### Audit log
 
 `actions.log` (mode 0600, rotated at 5 MB) records time, owner, tool, arguments, mode, apps and
-result for reads, inputs and refusals. Typed text is logged as a length, and screenshots and values
-read are left out. Treat the log as private. A failed log write does not stop the action.
+result for reads, inputs and refusals. Typed text, search strings, window selectors, element
+titles and identifiers, and menu paths are recorded by length. Screenshots and values read
+are left out. App names, shortcuts, agent and thread identifiers, and refusal details can
+still be sensitive. Keep logs and status files private. A failed log write does not stop the action.
 
 ### Dry run
 

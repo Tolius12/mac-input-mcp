@@ -132,7 +132,7 @@ def task_g(safety, start_line):
     rows = [json.loads(x) for x in (safety.home() / "actions.log").read_text().splitlines()[start_line:]]
     lr_only = all(r.get("target_app") in (None, LR) or r["tool"] in ("lock", "unlock") for r in rows)
     fg = [r for r in rows if r.get("mode") == "foreground"]
-    log("g_audit_rows", lr_only and all(r["tool"] == "key" and r["args"].get("combo") in ("1", "0") for r in fg),
+    log("g_audit_rows", lr_only and all(r["tool"] == "key" and r["args"].get("combo") == "<char>" for r in fg),
         rows=len(rows), foreground_rows=len(fg))
 
 

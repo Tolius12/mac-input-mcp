@@ -46,8 +46,8 @@ HEARTBEAT_S = 1.0
 MAX_ACTIONS = 5
 DETAIL_MAX = 80
 
-# Arg keys that are safe to show (same redaction as the audit log: no `text`, no `value`).
-_SHOW_KEYS = ("title", "identifier", "combo", "path", "role", "button")
+# The server redacts keystrokes before passing a combo. Omit free-form UI labels.
+_SHOW_KEYS = ("combo", "button")
 
 
 def enabled() -> bool:
@@ -68,7 +68,7 @@ def _short(s, n: int = DETAIL_MAX) -> str:
 
 
 def describe(tool: str, args: dict | None, app: str | None) -> str:
-    """Short human-readable action, e.g. 'set_value Exposure · Lightroom Classic'. Only
+    """Short human-readable action, e.g. 'set_value · Lightroom Classic'. Only
     allowlisted arg keys are shown; text is shown by length only."""
     args = args or {}
     bits = [tool]
@@ -236,6 +236,7 @@ class Status:
     def refused(self, reason: str, state: str = "refused") -> None:
         """A refusal (state 'refused') or a stop part-way (state 'stopped')."""
         with self._lock:
+            reason = safety.scrub_result(reason)
             self._record(f"{state}: {reason}")
             self._set(state, reason=_short(reason, 120))
 

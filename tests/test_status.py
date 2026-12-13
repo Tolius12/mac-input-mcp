@@ -90,13 +90,42 @@ def test_set_value_text_never_reaches_the_status_file(te, isolated_home, monkeyp
 
 def test_describe_uses_only_allowlisted_args():
     assert status.describe("set_value", {"title": "Exposure", "value": "SECRET", "length": 6},
-                           "Lightroom Classic") == "set_value Exposure · Lightroom Classic"
+                           "Lightroom Classic") == "set_value · Lightroom Classic"
     assert status.describe("key", {"combo": "cmd+z", "repeat": 3}, "Lightroom Classic") == \
         "key cmd+z ×3 · Lightroom Classic"
     assert status.describe("menu", {"path": "File > Export…"}, "Lightroom Classic") == \
-        "menu File > Export… · Lightroom Classic"
+        "menu · Lightroom Classic"
     assert "SECRET" not in status.describe("type_text", {"text": "SECRET", "length": 6}, None)
     assert len(status.describe("click", {"title": "x" * 300}, "A" * 300)) <= status.DETAIL_MAX
+
+
+def test_private_arguments_are_omitted_from_status_and_audit(isolated_home):
+    args = {key: "private-marker" for key in ("title", "identifier", "window", "path", "text", "value")}
+    st = status.get()
+    st.begin("set_value", args, "TextEdit")
+    assert "private-marker" not in json.dumps(_mine())
+    safety.audit("set_value", args, "TextEdit")
+    row = json.loads((safety.home() / "actions.log").read_text())
+    assert "private-marker" not in json.dumps(row)
+    assert row["args"] == {key + "_len": len("private-marker") for key in args}
+    assert args["title"] == "private-marker"  # the caller's arguments are unchanged
+
+
+def test_menu_refusal_keeps_path_out_of_both_files(desk, isolated_home):
+    with pytest.raises(RuntimeError, match="private-marker"):
+        server.menu("TextEdit", "File > Open With > private-marker")
+    assert "private-marker" not in (safety.home() / "actions.log").read_text()
+    assert "private-marker" not in json.dumps(_mine())
+    assert _mine()["state"] == "refused"
+
+
+def test_window_and_stop_details_stay_out_of_status(isolated_home):
+    st = status.get()
+    for message in ("No window titled like 'private-marker'. Windows: ['other']",
+                    "Kill switch is on (/private-marker/STOP exists). Input is disabled."):
+        st.refused(message)
+        assert "private-marker" not in json.dumps(_mine())
+        assert "private-marker" not in safety.scrub_result(message)
 
 
 def test_last_five_actions_kept(isolated_home):
@@ -189,7 +218,7 @@ def test_wait_tool_polls_mark_progress_and_report_element(isolated_home, monkeyp
     monkeypatch.setattr(server.time, "sleep", lambda s: None)
     res = out(server.wait(app="Lightroom Classic", text="Export done", timeout=5))
     assert res["found"] is True
-    assert states[0] == ("waiting", "element", "wait Export done · Lightroom Classic")
+    assert states[0] == ("waiting", "element", "wait · Lightroom Classic")
     rec = _mine()
     assert rec["state"] == "idle" and rec["actions"][-1]["result"] == "found"
 
@@ -318,7 +347,8 @@ def test_error_inside_an_action_returns_to_idle_with_error_recorded(te, isolated
     with pytest.raises(ValueError):
         server.type_text("hi", app="TextEdit", window="t3cu-A")
     rec = _mine()
-    assert rec["state"] == "idle" and rec["actions"][-1]["result"] == "error: ValueError: boom"
+    assert rec["state"] == "idle" and rec["actions"][-1]["result"] == "error: ValueError"
+    assert "boom" not in json.dumps(rec)
 
 
 # --- 4. stalled detection and cleanup -------------------------------------------------------
