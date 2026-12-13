@@ -1,0 +1,6 @@
+mcp>=1.23.3,<2
+pydantic>=2.7,<3
+Pillow>=11.3,<13
+pyobjc-framework-ApplicationServices>=12.1,<13
+pyobjc-framework-Cocoa>=12.1,<13
+pyobjc-framework-Quartz>=12.1,<13

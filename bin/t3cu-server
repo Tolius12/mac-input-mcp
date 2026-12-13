@@ -1,0 +1,13 @@
+#!/bin/sh
+# Start the stdio server from the trusted source directory.
+set -eu
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+PY="$HERE/.venv/bin/python"
+[ -x "$PY" ] || PY="python3"
+case "${T3CU_HOME:-}" in
+  ""|/*) ;;
+  *) echo "Set T3CU_HOME to an absolute path." >&2; exit 2 ;;
+esac
+cd "$HERE/src"
+unset PYTHONPATH
+exec "${T3CU_PYTHON:-$PY}" -m t3cu.server "$@"
