@@ -1,5 +1,4 @@
-"""Round 4 (Fable's audit of round 3 + Neon's round-3 nits). Each of Fable's probes P1-P8 is
-here inverted: it now asserts the SAFE behaviour. All mocked: no real events."""
+"""Mocked regression tests for app guards, focus changes and driver locks."""
 import json
 import os
 import re
@@ -336,7 +335,7 @@ def test_click_on_window_shot_allowed_on_its_own_window_or_composited_panel(te, 
 # --- 7. docs honesty: moved to tests/test_docs.py (one skill, step 5) ---------------------------
 
 
-# --- P7 + Neon's round-3 nits ---------------------------------------------------------------------
+# --- Lock and focus checks ---------------------------------------------------------------------
 
 def test_P7_unlock_force_never_breaks_a_live_foreign_lock(isolated_home):
     safety._write_lock({"owner": "other", "pid": FOREIGN_PID, "session": "x", "acquired_at": 0,

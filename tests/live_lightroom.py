@@ -1,4 +1,4 @@
-"""LIVE L3: Lightroom Classic (Phase 4b). NOT run by builders. Runs only with the user's permission, the
+"""Live Lightroom Classic checks. Run only with the user's permission, the
 Mac unlocked, Lightroom Classic open on a THROWAWAY collection holding a virtual copy of a
 throwaway photo, and L1 (tests/live_foreground.py) passed.
 
@@ -7,7 +7,7 @@ throwaway photo, and L1 (tests/live_foreground.py) passed.
 Without T3CU_LIVE_LIGHTROOM=1 it prints why and exits 3 without touching anything.
 Task (d) needs the user to trigger the modal by hand when the script asks (it waits 60 s).
 
-Tasks and pass criteria (Neon's Phase 4b table, adopted as written, plus Fable's (g) and (h)):
+Tasks and pass criteria:
   (a) covered capture: screenshot(window:Lightroom Classic) pixel size = window pt x scale
       within 2 px; frontmost unchanged; cursor delta 0 pt.
   (b) Develop accessibility audit: for Exposure, Contrast, Highlights, Shadows, Temp, Tint and the

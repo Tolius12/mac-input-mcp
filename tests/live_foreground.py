@@ -1,5 +1,5 @@
-"""LIVE L1 + L2a-c: foreground mode (Phase 4a). NOT run by builders: it takes focus and the real
-cursor for moments at a time, so it runs only with the Mac unlocked and the user away (or saying yes).
+"""Live foreground tests take focus and move the cursor. Use only on an unlocked test Mac
+with permission and nobody else using the desktop.
 
     T3CU_LIVE_FOREGROUND=1 T3CU_OWNER=fg-check python3 tests/live_foreground.py
 

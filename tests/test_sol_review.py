@@ -1,4 +1,4 @@
-"""Sol review of PR #1 (2026-12-10): window-inventory failure refuses capture, numeric window
+"""A window inventory failure blocks capture. Numeric window
 screenshots guard the owner before reading its windows, accessibility writes re-check the
 driver lock, and the private folder fails closed. All mocked."""
 import os

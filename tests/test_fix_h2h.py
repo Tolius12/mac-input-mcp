@@ -1,5 +1,4 @@
-"""Fix round after the head-to-head (dev/head-to-head-result.md). Mocked: no test reads or
-drives the live desktop."""
+"""Mocked regression tests for desktop actions and accessibility controls."""
 import asyncio
 import json
 

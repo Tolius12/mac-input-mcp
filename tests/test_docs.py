@@ -1,5 +1,4 @@
-"""Machine checks on the docs every agent reads: the policy line (a protected fact), the skill
-checklist from Fable's step-4 overview, and honesty about what is unproven live."""
+"""Check agent policy, the skill checklist and disclosures about unverified behavior."""
 import re
 from pathlib import Path
 

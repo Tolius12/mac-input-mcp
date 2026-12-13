@@ -719,8 +719,8 @@ def _human_input_since(start: dict | None):
 
 
 def _input_why(hi, start: dict | None) -> str:
-    """Why a foreground burst stops, in words that name the signal used (Fable rev-3 finding 2):
-    the fallback idle clock is reset by this server's own events, so it can't tell who it was."""
+    """Why a foreground burst stops, in words that name the signal used.
+    The fallback idle clock is reset by this server's own events, so it can't tell who it was."""
     tap = bool(start) and "mark" in start
     if hi:
         if tap:
@@ -741,7 +741,7 @@ def _start_clock() -> dict | None:
     if mon is not None and inputs.secure_input_on():
         # Secure Input (a focused password field, or an app that left it on) hides keyboard
         # events from every event tap: the human's typing would be invisible. Use the idle clock,
-        # which still sees it (Fable rev-3 finding 4).
+        # which still sees it.
         st["secure_input"] = True
         mon = None
     if mon is not None:
@@ -925,8 +925,8 @@ def _act_inner(tool: str, args: dict, do, *, mode: str = "background", app: str 
     backend = inputs.backend_for(mode, pid, wid) if mode in MODES else None
     fg = {}
     # Foreground: start the human-input clock BEFORE activation and the 'before' snapshots
-    # (150-975 ms on Lightroom), so a lone key or click in that window still stops the burst
-    # (Fable rev-3 finding 1). Background keeps the clock right before the action.
+    # (150-975 ms on Lightroom), so a lone key or click in that window still stops the burst.
+    # Background actions start the clock immediately before posting input.
     fg_clock = _start_clock() if mode == "foreground" else None
     if mode == "foreground":
         try:

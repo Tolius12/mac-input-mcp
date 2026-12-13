@@ -19,7 +19,7 @@ R3  stale guard: set START+0.10 again, then move the slider to START+0.20 by a r
 R4  cleanup: set_value START, read back START (the photo ends as it started)
 R5  Lightroom never became frontmost.
 If R1 reads back but R2 refuses as stale, Lightroom applied the value after the read-back
-(Fable probe G1): record it; APPS.md's background-undo route then needs a settle before revert.
+and the app may need time to settle before a revert. Record that outcome.
 """
 from __future__ import annotations
 

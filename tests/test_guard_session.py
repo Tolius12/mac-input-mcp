@@ -1,4 +1,4 @@
-"""Step 5, part 2: safety ports from Neon's build and the app guard rules.
+"""App guard and session safety rules.
 
 - the app guard is broad by default: ordinary apps (photo apps that carry the developer-tools
   category included) are allowed; only the high-risk set is refused;

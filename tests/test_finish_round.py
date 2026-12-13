@@ -1,5 +1,4 @@
-"""Finish round (2026-11-29): Fable's rev-3 follow-ups, adopted from her probes
-(fable-rev3-probes.py B1, C4, E1, E2, F1) plus Secure Input and the fallback wording. Mocked."""
+"""Mocked tests for Secure Input, user takeover and the idle-clock fallback."""
 import threading
 import time
 

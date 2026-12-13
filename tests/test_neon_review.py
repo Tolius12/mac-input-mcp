@@ -1,5 +1,4 @@
-"""Tests for findings from Gemini 4 Neon's final independent review.
-Each test fails without its corresponding fix and passes with it. All mocked: no real input."""
+"""Mocked regression tests for app identity, interruption and input cleanup."""
 import signal
 
 import pytest

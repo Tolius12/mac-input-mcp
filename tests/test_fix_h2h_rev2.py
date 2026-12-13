@@ -1,6 +1,4 @@
-"""Revision 2 of the H2H fix round: Fable's closed list (fable-review-fixround.md). Each of
-Fable's nine mocked probes is a test here; all failed at 6dbfdb6. Mocked: no test reads or
-drives the live desktop."""
+"""Mocked regression tests for accessibility writes and interruption handling."""
 import pytest
 
 from t3cu import ax, server
@@ -119,4 +117,4 @@ def test_select_text_while_locked_names_the_locked_screen(te, isolated_home, mon
 
 
 # --- item 5 moved to test_fix_h2h_rev3.py: Revision 3 replaced the time-window own-event rule
-# (it masked the user's input for whole bursts, Neon rev-2 finding 1) with a source-tagged event tap.
+# (it masked the user's input for whole bursts) with a source-tagged event tap.

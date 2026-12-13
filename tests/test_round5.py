@@ -1,6 +1,4 @@
-"""Round 5 (Fable's closed list from the round-4 audit). Each of Fable's / Neon's round-4 probes
-(fable-r4-probes.py: N4-*, F4-*) is here inverted: it asserts the SAFE behaviour. All mocked:
-no real events, no real app pids."""
+"""Safety and documentation checks using simulated apps and input events."""
 import json
 import re
 from pathlib import Path

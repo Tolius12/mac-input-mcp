@@ -62,7 +62,7 @@ def test_p5_system_dialog_host_over_the_target_is_reported(desk, isolated_home, 
 
 
 def test_p5_external_popup_snapshot_pure(monkeypatch):
-    """Port of Neon's test: catch the XPC save panel and an alert over the target; ignore the
+    """Catch the XPC save panel and an alert over the target; ignore the
     human's normal windows, their own menu over the target, far-away popups and the ghost."""
     wins = [
         {"window_id": 1, "pid": 900500, "owner": "DuckDuckGo", "name": "Browser", "layer": 0, "frame": [0, 0, 1200, 900]},

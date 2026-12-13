@@ -1,4 +1,4 @@
-"""Round-3 fixes (Neon's re-score): focus restore only undoes the TARGET's steals, ref-based
+"""Focus restoration only undoes focus changes caused by the target. Ref-based
 set_value/select_text read the referenced element and its window, disabled-item refusals go
 through the safety path and the audit log, attached_windows with an off-screen main. Mocked."""
 import json

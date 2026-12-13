@@ -1,20 +1,19 @@
-"""LIVE L0: calibrate the idle clock behind "the user's input wins" (F1). NOT run by builders.
+"""Live calibration of the macOS idle clock.
 
     T3CU_LIVE_L0=1 T3CU_OWNER=l0-check python3 tests/live_l0_idle.py
 
 Without T3CU_LIVE_L0=1 it prints why and exits 3 without touching anything. Nobody may touch
 the Mac while it runs (about 10 s).
 
-F1 stops an action when the macOS idle clock (seconds since the last hardware input) reads
+The fallback monitor stops an action when the macOS idle clock (seconds since the last hardware input) reads
 lower than it should, and assumes the server's own events do not reset that clock. This
 script measures the assumption. It samples the clock every 50 ms while the server types 40
 characters into a scratch TextEdit document, once in background and once in foreground.
 
-Pass, for each mode: every sample >= elapsed time since the burst started - 0.1 s (Fable's
-criterion), i.e. the server's own events did not reset the clock. It also prints the largest
+Pass, for each mode: every sample >= elapsed time since the burst started - 0.1 s.
+This checks whether the server's events reset the clock. It also prints the largest
 shortfall against (idle at start + elapsed); T3CU_INPUT_SLACK must stay above it.
-If either mode fails, F1's signal is unusable: redesign it (tagged events plus a listen-only
-event tap) before F1 counts as proven.
+If the server's events reset the idle clock, reliable detection needs the tagged event tap.
 """
 from __future__ import annotations
 

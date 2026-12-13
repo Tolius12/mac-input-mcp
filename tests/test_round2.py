@@ -1,4 +1,4 @@
-"""Round-2 fixes (Neon's cross-review): lock identity + atomicity, window targeting for keys,
+"""Regression tests for lock identity and atomicity, window targeting for keys,
 compositing without sibling documents, automatic focus restore, activate_app idle gate and
 path guard, change detection (AX text + caret-proof pixels), disabled AX items, new
 focused_element/select_text tools, ghost idle redraw. All mocked: no real events."""

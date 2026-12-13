@@ -1,4 +1,4 @@
-"""LIVE L4 + L5: ghost, dialogs and smoke. NOT run by builders.
+"""Live tests for the pointer overlay, dialogs and stdio commands.
 
     T3CU_LIVE_SMOKE=1 T3CU_OWNER=live-smoke python3 tests/live_smoke.py [--demo]
 

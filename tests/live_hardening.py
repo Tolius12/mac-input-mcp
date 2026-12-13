@@ -1,4 +1,4 @@
-"""LIVE: the 2026-12-10 hardening build, background only. NOT run by builders.
+"""Live background checks for app guards, TextEdit input and interruption.
 
     T3CU_LIVE_HARDENING=1 T3CU_OWNER=live-hardening python3 tests/live_hardening.py
 

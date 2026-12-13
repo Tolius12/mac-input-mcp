@@ -1,5 +1,4 @@
-"""Revision 1 of the H2H fix round: Neon's findings (dev/check-neon-fix-round.md). Mocked: no
-test reads or drives the live desktop."""
+"""Mocked tests for the pointer overlay, window detection and app controls."""
 import json
 
 import pytest

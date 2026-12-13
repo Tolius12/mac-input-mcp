@@ -248,7 +248,7 @@ def test_window_id_by_number_checks_on_screen_windows_first(monkeypatch):
         ax.window_id_by_title(PID, "99")
 
 
-# --- find_app process selection (Fable scenarios A, B, D) -----------------------------------------
+# --- find_app process selection -----------------------------------------
 
 class _RA:
     def __init__(self, pid, name, bid):

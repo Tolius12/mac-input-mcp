@@ -1,12 +1,12 @@
-"""Revision 3 of the H2H fix round: Neon's rev-2 check (dev/check-neon-fix-round.md, "Revision 2").
+"""Distinguishing user input from posted events and preserving original control values.
 
-Finding 1: the time-window rule for the server's own events masked the user's input for whole
+A time-based filter for the server's own events masked the user's input for whole
 foreground bursts. Now our events are told apart by SOURCE: each carries OWN_EVENT_TAG and a
 listen-only tap counts the untagged ones. These tests feed a HumanInputMonitor the way the live
 tap would (every posted event observed as tagged; human events untagged), with the real
 inter-event sleeps of inputs.py (no busy-waits), and inject human events in the gaps.
 
-Finding 2: set_value captured the original before _act's idle wait and stamped "left" on refusal.
+Also covers a regression where set_value captured the original before _act's idle wait and stamped "left" on refusal.
 
 Mocked: nothing reads or drives the live desktop."""
 import time
@@ -132,7 +132,7 @@ def test_human_key_mid_typing_stops_before_the_next_character(tap, isolated_home
 
 
 def test_many_human_events_mid_burst_are_never_ignored(tap, isolated_home):
-    """Neon's probe: 8 human events, each 8 ms after one of posts 3..10. The first one stops it."""
+    """Inject 8 human events, each 8 ms after one of posts 3..10. The first one stops it."""
     for n in range(3, 11):
         tap["after"][n] = _human(tap)
     with pytest.raises(RuntimeError, match="STOPPED after 3 events"):

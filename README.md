@@ -107,8 +107,8 @@ read the line back. Then ask it to call `unlock`.
 
 ## Permissions
 
-Enable these permissions in System Settings → Privacy & Security to the app that launches the server (your MCP
-client or terminal), then restart that app.
+In System Settings → Privacy & Security, enable these permissions for the app that launches
+the server (your MCP client or terminal). Then restart that app.
 
 | Permission | Needed for |
 |---|---|
