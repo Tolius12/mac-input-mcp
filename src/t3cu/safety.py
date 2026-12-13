@@ -768,6 +768,7 @@ def audit(tool: str, args: dict, front_app: str | None, result: str = "ok", targ
 _TITLES_OMITTED = "[window titles omitted]"
 _RESULT_CUTS = (
     # Drop caller-supplied searches, menu labels and local paths before truncating.
+    (re.compile(r"\(Underlying check:.*", re.S), ""),
     (re.compile(r"No window titled like .*", re.S), "No window titled like " + _TITLES_OMITTED),
     (re.compile(r"(menu (?:path|item)) .*", re.I | re.S), r"\1 [labels omitted]"),
     (re.compile(r"Kill switch is on \(.*", re.S), "Kill switch is on"),

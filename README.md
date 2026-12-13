@@ -323,9 +323,10 @@ dialog hosts over it. An `ATTENTION` line asks the agent to inspect them before 
 ### Audit log
 
 `actions.log` (mode 0600, rotated at 5 MB) records time, owner, tool, arguments, mode, apps and
-result for reads, inputs and refusals. Typed text, search strings, window selectors, element
-titles and identifiers, and menu paths are recorded by length. Screenshots and values read
-are left out. App names, shortcuts, agent and thread identifiers, and refusal details can
+result for reads, inputs and refusals. Typed text, search strings, the `window` argument, element
+titles and identifiers, and menu paths are recorded by length. For screenshots, the log keeps
+the `target` argument (such as `window:TextEdit` or a window ID). It omits images and values
+read from apps. App names, shortcuts, agent and thread identifiers, and refusal details can
 still be sensitive. Keep logs and status files private. A failed log write does not stop the action.
 
 ### Dry run

@@ -119,6 +119,16 @@ def test_menu_refusal_keeps_path_out_of_both_files(desk, isolated_home):
     assert _mine()["state"] == "refused"
 
 
+def test_short_locked_screen_refusal_omits_underlying_details(isolated_home):
+    # A short prefix ensures truncation alone cannot hide a private lookup.
+    message = "Screen locked. (Underlying check: missing title 'private-marker\nsecond line')"
+    safety.audit("set_value", {}, "TextEdit", result=message)
+    status.get().refused(message)
+    assert json.loads((safety.home() / "actions.log").read_text())["result"] == "Screen locked."
+    assert _mine()["reason"] == "Screen locked."
+    assert _mine()["actions"][-1]["result"] == "refused: Screen locked."
+
+
 def test_window_and_stop_details_stay_out_of_status(isolated_home):
     st = status.get()
     for message in ("No window titled like 'private-marker'. Windows: ['other']",
