@@ -25,6 +25,8 @@ from . import ax, ghost, inputs, safety, screen, status, t3link
 from .coords import SpaceRegistry, resolve_point
 
 INSTRUCTIONS = """Desktop control for this Mac (screenshots, mouse, keyboard, accessibility).
+Use act for up to 25 background steps in one app. Check completed, stopped_at and the
+resulting state before continuing. Completed steps are not rolled back. Never replay blindly.
 BACKGROUND BY DEFAULT: input goes straight to the target app's process (mode='background'),
 so the human keeps using the Mac; the real cursor and focus do not move, and a labeled ghost
 pointer shows where you act. Workflow: screenshot(target='window:<App>') -> read the image ->

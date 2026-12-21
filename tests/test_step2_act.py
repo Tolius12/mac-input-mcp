@@ -533,8 +533,16 @@ def test_human_takeover_mid_batch_stops_immediately_without_idle_wait(desk, isol
 
     monkeypatch.setattr(inputs, "key", key_counter)
     monkeypatch.setattr(server, "_act_inner", after_step0_human_clicks_target)
-    res = out(server.act(app="Lightroom", steps=[{"do": "key", "combo": "right"} for _ in range(4)]))
-
+    shots = []
+    monkeypatch.setattr(server, "_shot", lambda *a, **kw: shots.append(a))
+    content = server.act(
+        app="Lightroom",
+        steps=[{"do": "key", "combo": "right"} for _ in range(4)],
+        screenshot_end=True,
+    )
+    assert not shots
+    assert not any(item.type == "image" for item in content)
+    res = out(content)
     assert res["ok"] is False
     assert res["completed"] == 1
     assert res["stopped_at"] == 1
