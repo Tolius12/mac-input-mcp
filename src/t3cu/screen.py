@@ -151,6 +151,50 @@ def window_fingerprint(window_id: int | None, frame=None) -> dict | None:
     return {"img": im.convert("L"), "frame": tuple(frame) if frame else None}
 
 
+_DEFAULT_WINDOW_FINGERPRINT = window_fingerprint
+
+
+def downscale_fingerprint(fp: dict | None, factor: int = 4) -> dict | None:
+    """Downscale an existing 1x fingerprint dict for cheap settle polling. Pure."""
+    if not fp or fp.get("img") is None:
+        return None
+    im = fp["img"]
+    if factor > 1 and im.width >= factor * 2 and im.height >= factor * 2:
+        small = im.reduce(factor)
+        return {"img": small, "frame": fp.get("frame"), "scale": 1.0 / factor}
+    return {"img": im, "frame": fp.get("frame"), "scale": 1.0}
+
+
+def window_fingerprint_quarter(window_id: int | None, frame=None) -> dict | None:
+    """1/4-scale grayscale capture of one window for cheap settle polling.
+
+    When window_fingerprint has not been monkeypatched, downscales RGB before converting to
+    grayscale (16x fewer pixels). Otherwise delegates through window_fingerprint so test
+    fakes keep working."""
+    if not window_id:
+        return None
+    if window_fingerprint is not _DEFAULT_WINDOW_FINGERPRINT:
+        return downscale_fingerprint(window_fingerprint(window_id, frame))
+    try:
+        im = capture_window(window_id, nominal=True)
+    except Exception:
+        return None
+    if im is None:
+        return None
+    if im.width >= 8 and im.height >= 8:
+        return {"img": im.reduce(4).convert("L"), "frame": tuple(frame) if frame else None, "scale": 0.25}
+    return {"img": im.convert("L"), "frame": tuple(frame) if frame else None, "scale": 1.0}
+
+
+def compare_fingerprints_fast(before: dict | None, after: dict | None, mask_rects=()) -> dict:
+    """Compare two downscaled (or 1x) fingerprints for settle polling. Pure."""
+    scale = (after or {}).get("scale", (before or {}).get("scale", 1.0))
+    if scale < 1.0:
+        return compare_fingerprints(before, after, mask_rects=mask_rects,
+                                    level=25, min_pixels=2, caret_max_w=1)
+    return compare_fingerprints(before, after, mask_rects=mask_rects)
+
+
 def _mask(diff: Image.Image, frame, rects, pad: float = 3.0) -> None:
     """Black out global rects (e.g. the caret before and after) in a diff image, in place."""
     if not frame or not rects:

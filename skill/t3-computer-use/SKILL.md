@@ -20,7 +20,8 @@ You drive one **target** app in the background while the user keeps working. Inp
    1. **Silent AX** uses `press_element`, `set_value` (`revert_value(ref)` puts the original back), `select_text` (replaces `cmd+a` and clicks in text), `type_text(ref=)` (inserts at the caret) and `menu`.
    2. **Silent keys** use `type_text` / `key` with `app=` and `window=`. The server makes that window the app's focused one first, or refuses. `focused_element(app)` shows where keys will land.
    3. **Background pointer** uses `click` / `drag` / `scroll` with pixels from the screenshot you just took.
-   4. **Gated foreground** (`mode='foreground'`) waits until the user is idle, activates the target, uses the real cursor, then gives back focus and cursor. Live-proven for click and drag, including the stop when the user touches the Mac. Unproven live for keys, typing and scroll. Use it only when the user agreed, and say so in your reply.
+   4. **Background batch** (`act`) runs 1–25 steps in one app. Specify the window ID for typing. If it stops, inspect the result before continuing. The stopped step may have acted and earlier changes remain. Never replay blindly.
+   5. **Gated foreground** (`mode='foreground'`) waits until the user is idle, activates the target, uses the real cursor, then gives back focus and cursor. Live-proven for click and drag, including the stop when the user touches the Mac. Unproven live for keys, typing and scroll. Use it only when the user agreed, and say so in your reply.
    Done when the response shows no `new_dialogs`, or each one listed is dealt with.
 6. **Read back.** Confirm the intended state itself with `read_value`, `focused_element` or a fresh window screenshot. Climb one rung only when the read-back shows no effect.
    Done when the read-back shows the intended state.

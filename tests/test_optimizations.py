@@ -304,6 +304,53 @@ def test_find_app_name_beats_a_bundle_id_squatter_when_the_app_is_minimized(monk
     assert ax.find_app("Safari")["pid"] == 990561
 
 
+def test_find_app_pid_hint_never_wins_over_another_visible_same_named_process(monkeypatch):
+    """a warm 5s PID hint for an off-screen
+    process must never override another visible same-named process; the fast path goes ambiguous
+    and the slow path decides in CoreGraphics order."""
+    ax._APP_PID_HINT.clear()
+    a = _RA(990730, "Notes", "com.apple.Notes")
+    b = _RA(990740, "Notes", "com.x.helper")
+    _apps(monkeypatch, [], {990730: a, 990740: b}, [], [990730])
+    assert ax.find_app("Notes")["pid"] == 990730  # slow path populates hint for a
+    # Now b shows an on-screen window while a stays off-screen; CG order puts b first.
+    _apps(monkeypatch, [], {990730: a, 990740: b}, [990740], [990740, 990730])
+    assert ax.find_app("Notes")["pid"] == 990740
+
+
+def test_find_app_pid_hint_expires_after_ttl(monkeypatch):
+    """Kills A3: once _APP_PID_HINT_TTL_S elapses, the PID hint is evicted so find_app re-scans
+    CoreGraphics order instead of serving a stale hint indefinitely."""
+    ax._APP_PID_HINT.clear()
+    now = [1000.0]
+    monkeypatch.setattr(ax.time, "monotonic", lambda: now[0])
+    a = _RA(990750, "Notes", "com.apple.Notes")
+    b = _RA(990760, "Notes", "com.x.notes2")
+    _apps(monkeypatch, [], {990750: a, 990760: b}, [], [990750])
+    assert ax.find_app("Notes")["pid"] == 990750
+    assert "notes" in ax._APP_PID_HINT
+
+    # Past TTL: another off-screen same-named process ahead in CG order must win
+    now[0] += ax._APP_PID_HINT_TTL_S + 0.1
+    _apps(monkeypatch, [], {990750: a, 990760: b}, [], [990760, 990750])
+    assert ax.find_app("Notes")["pid"] == 990760
+
+
+def test_find_app_ambiguous_offscreen_cg_exact_does_not_cache_pid_hint(monkeypatch):
+    """Kills A4: when multiple processes share the exact name in CG windows (len(cg_exact) > 1),
+    find_app must NOT store a PID hint, so subsequent lookups continue consulting CG order."""
+    ax._APP_PID_HINT.clear()
+    a = _RA(990770, "Notes", "com.apple.Notes")
+    b = _RA(990780, "Notes", "com.x.notes2")
+    _apps(monkeypatch, [], {990770: a, 990780: b}, [], [990770, 990780])
+    assert ax.find_app("Notes")["pid"] == 990770
+    assert "notes" not in ax._APP_PID_HINT
+
+    # Reversed CG z-order while both remain off-screen: b must now win
+    _apps(monkeypatch, [], {990770: a, 990780: b}, [], [990780, 990770])
+    assert ax.find_app("Notes")["pid"] == 990780
+
+
 # --- plist cache key ----------------------------------------------------------------------------
 
 def test_plist_cache_key_includes_ctime_so_a_restored_mtime_cannot_serve_stale_data(tmp_path):

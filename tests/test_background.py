@@ -44,13 +44,13 @@ def desk(monkeypatch):
         nonlocal fps
         fps = iter([a, b])
     state["set_fps"] = _set
-    # The idle clock: state["idle"] when the fixture was built, advancing with real time
+    # The idle clock: state["idle"] when the fixture was built, advancing with inputs.time
     # (as macOS's does when nobody touches the Mac). A test sets state["idle"] to model input.
-    import time as _time
-    _t0 = _time.monotonic()
-    monkeypatch.setattr(inputs, "idle_seconds", lambda: state["idle"] + _time.monotonic() - _t0)
+    _t0 = inputs.time.monotonic()
+    monkeypatch.setattr(inputs, "idle_seconds", lambda: state["idle"] + inputs.time.monotonic() - _t0)
     monkeypatch.setenv("T3CU_SETTLE", "0")
-    monkeypatch.setattr(server.time, "sleep", lambda s: None)
+    if not getattr(server.time, "_is_vclock", False):
+        monkeypatch.setattr(server.time, "sleep", lambda s: None)
     server.SPACES.__init__()
     # a background window capture of Lightroom: 1904x1034 pt window shown as 1600x869
     server.SPACES.add(Space(id="s1", target="window:Lightroom Classic", kind="window_capture",

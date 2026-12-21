@@ -29,6 +29,7 @@ import time
 from . import colors, safety
 
 GLIDE_S = 0.2      # animation time to a new point
+BATCH_GLIDE_S = 0.08  # shorter glide inside a batch (ripple stays)
 RIPPLE_S = 0.45    # click ripple duration
 IDLE_FADE_S = 20.0  # fade out after this long without a message
 FADE_S = 0.6
@@ -74,6 +75,11 @@ def parse_message(line: str) -> dict | None:
             m["x"], m["y"] = float(m["x"]), float(m["y"])
         except (KeyError, TypeError, ValueError):
             return None
+        if "glide_s" in m and m["glide_s"] is not None:
+            try:
+                m["glide_s"] = max(0.0, min(float(m["glide_s"]), 1.0))
+            except (TypeError, ValueError):
+                m.pop("glide_s", None)
         return m
     if op == "label":
         t = m.get("text")
@@ -98,6 +104,7 @@ class GhostState:
     def __init__(self):
         self.pos: tuple[float, float] | None = None
         self.glide_from = self.glide_to = None
+        self.glide_s = GLIDE_S
         self.t0 = 0.0
         self.ripples: list[tuple[float, float, float]] = []  # (x, y, start), global Quartz points
         self.last_msg = 0.0
@@ -128,12 +135,14 @@ class GhostState:
         elif op in ("move", "click"):
             self.label = (m.get("label") or "")[:LABEL_MAX] if isinstance(m.get("label"), str) else ""
             target = (m["x"], m["y"])
+            gs = m.get("glide_s")
+            self.glide_s = max(0.0, min(float(gs), 1.0)) if gs is not None else GLIDE_S
             self.glide_from, self.glide_to, self.t0 = self.pos or target, target, now
             if self.pos is None:
                 self.pos = target
             self.alpha = 1.0
             if op == "click":
-                self.ripples.append((target[0], target[1], now + GLIDE_S))  # ripple when the glide lands
+                self.ripples.append((target[0], target[1], now + self.glide_s))  # ripple when the glide lands
             return True
         return False
 
@@ -141,7 +150,7 @@ class GhostState:
         """Advance the glide, drop finished ripples, fade after IDLE_FADE_S. True = repaint."""
         moving = self.glide_to is not None  # includes the frame that lands the glide
         if moving:
-            k = (now - self.t0) / GLIDE_S
+            k = 1.0 if self.glide_s <= 0 else (now - self.t0) / self.glide_s
             self.pos = lerp_point(self.glide_from, self.glide_to, k)
             if k >= 1:
                 self.glide_from = self.glide_to = None
@@ -189,12 +198,16 @@ class GhostClient:
         self._restarts = 0
         self._next_try = 0.0
         self._last_exit: str | None = None
+        self._last_point: tuple[float, float] | None = None
+        self._arrive_at: float = 0.0
 
     def _lost(self, why: str, code=None) -> None:
         """The helper is gone (exited, or its pipe broke): drop it and schedule a restart after
         the backoff, or switch the pointer off for good once the restart budget is spent."""
         proc, self.proc = self.proc, None
         self._last_exit = why
+        self._last_point = None
+        self._arrive_at = 0.0
         with contextlib.suppress(Exception):
             proc.stdin.close()
         if code is None and proc is not None:
@@ -247,13 +260,37 @@ class GhostClient:
             if len(self.sent) > 200:
                 del self.sent[:-200]
             if op in ("move", "click"):
-                self.shown_at = self._clock()
+                now = self._clock()
+                pt = (payload.get("x"), payload.get("y"))
+                gs = payload.get("glide_s")
+                dur = max(0.0, min(float(gs), 1.0)) if gs is not None else GLIDE_S
+                already_there = (
+                    self._last_point == pt
+                    and self.shown_at is not None
+                    and (now - self.shown_at) < IDLE_FADE_S
+                )
+                if not already_there:
+                    self._last_point = pt
+                    self._arrive_at = now + dur
+                self.shown_at = now
             elif op == "hide":
                 self.shown_at = None
+                self._last_point = None
+                self._arrive_at = 0.0
             return True
 
-    def move(self, x: float, y: float, label: str = "") -> bool:
-        kw = {"label": label} if label else {}
+    def glide_remaining(self) -> float:
+        """Seconds remaining until the ghost pointer reaches its last target point."""
+        if self._arrive_at <= 0.0:
+            return 0.0
+        return max(0.0, self._arrive_at - self._clock())
+
+    def move(self, x: float, y: float, label: str = "", glide_s: float | None = None) -> bool:
+        kw = {}
+        if label:
+            kw["label"] = label
+        if glide_s is not None:
+            kw["glide_s"] = round(max(0.0, min(float(glide_s), 1.0)), 3)
         return self.send("move", x=round(float(x), 1), y=round(float(y), 1), **kw)
 
     def label(self, text: str) -> bool:
@@ -274,8 +311,11 @@ class GhostClient:
             running = self.proc is not None and self.proc.poll() is None
         return self.send("owner", name=name) if running else False
 
-    def click(self, x: float, y: float, button: str = "left") -> bool:
-        return self.send("click", x=round(float(x), 1), y=round(float(y), 1), button=button)
+    def click(self, x: float, y: float, button: str = "left", glide_s: float | None = None) -> bool:
+        kw = {}
+        if glide_s is not None:
+            kw["glide_s"] = round(max(0.0, min(float(glide_s), 1.0)), 3)
+        return self.send("click", x=round(float(x), 1), y=round(float(y), 1), button=button, **kw)
 
     def hide(self) -> bool:
         """Hide the pointer. With no helper running there is nothing on screen to hide, so this

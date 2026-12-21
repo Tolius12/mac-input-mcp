@@ -492,6 +492,29 @@ def wait_for_idle(min_idle: float = 3.0, max_wait: float = 30.0, idle_fn=None,
 
 # --- high-level actions (global points) -------------------------------------------------
 
+def _pacing_env(name: str, default: float) -> float:
+    try:
+        v = float(os.environ.get(name, default))
+    except ValueError:
+        v = default
+    return max(0.005, min(v, 0.2))
+
+
+def click_move_sleep() -> float:
+    """move->down (and scroll move->wheel) gap in seconds (T3CU_CLICK_MOVE_SLEEP, default 0.05)."""
+    return _pacing_env("T3CU_CLICK_MOVE_SLEEP", 0.05)
+
+
+def click_hold_sleep() -> float:
+    """down->up and inter-click gap in seconds (T3CU_CLICK_HOLD, default 0.03)."""
+    return _pacing_env("T3CU_CLICK_HOLD", 0.03)
+
+
+def key_sleep() -> float:
+    """Inter-event pacing sleep inside key() in seconds (T3CU_KEY_SLEEP, default 0.03)."""
+    return _pacing_env("T3CU_KEY_SLEEP", 0.03)
+
+
 def move(x: float, y: float, backend=None) -> None:
     (backend or get_backend()).mouse("move", x, y)
 
@@ -504,15 +527,18 @@ def click(x: float, y: float, button: str = "left", count: int = 1, modifiers=No
     b = backend or get_backend()
     mods = normalize_modifiers(modifiers)
     flags = mod_flags(mods)
+    move_pace = click_move_sleep()
+    hold_pace = click_hold_sleep()
     for m in mods:  # press modifier keys so apps that read key state also see them
         b.key(KEYCODES_MOD[m], True, flags)
     b.mouse("move", x, y, flags=flags)
-    b.sleep(0.05)
+    b.sleep(move_pace)
     for c in range(1, count + 1):
         b.mouse("down", x, y, button, clicks=c, flags=flags)
-        b.sleep(0.03)
+        b.sleep(hold_pace)
         b.mouse("up", x, y, button, clicks=c, flags=flags)
-        b.sleep(0.05)
+        if c < count or mods:
+            b.sleep(hold_pace)
     for m in reversed(mods):
         b.key(KEYCODES_MOD[m], False, 0)
 
@@ -546,7 +572,7 @@ def drag(x1, y1, x2, y2, steps: int = 30, hold: float = 0.15, button: str = "lef
 def scroll(x: float, y: float, dy: int, dx: int = 0, backend=None) -> None:
     b = backend or get_backend()
     b.mouse("move", x, y)
-    b.sleep(0.05)
+    b.sleep(click_move_sleep())
     b.scroll(int(dy), int(dx), x=x, y=y)  # location set on the event: pid delivery has no cursor
 
 
@@ -554,10 +580,14 @@ def key(combo: str, repeat: int = 1, backend=None) -> dict:
     code, mods, name = parse_combo(combo)
     b = backend or get_backend()
     flags = mod_flags(mods)
-    for _ in range(max(1, min(int(repeat), 100))):
-        for down in (True, False):
-            b.key(code, down, flags)
-            b.sleep(0.03)
+    pace = key_sleep()
+    n = max(1, min(int(repeat), 100))
+    for i in range(n):
+        b.key(code, True, flags)
+        b.sleep(pace)
+        b.key(code, False, flags)
+        if i < n - 1:
+            b.sleep(pace)
     return {"keycode": code, "modifiers": mods, "key": name}
 
 

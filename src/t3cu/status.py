@@ -216,9 +216,11 @@ class Status:
     def working(self) -> None:
         self._set("working")
 
-    def progress(self) -> None:
+    def progress(self, detail: str | None = None) -> None:
         with self._lock:
             if self.state in ("working", "waiting"):
+                if detail:
+                    self.data["detail"] = _short(detail)
                 self.data["progress_at"] = self.clock()
                 if self.data["progress_at"] - self._last_write >= self.heartbeat_s:
                     self._write()

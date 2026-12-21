@@ -1,8 +1,80 @@
+import math
 import os
+import subprocess
 import sys
+import time as _REAL_TIME
 from pathlib import Path
 
 import pytest
+
+
+class VirtualClock:
+    """Deterministic virtual clock for timing-sensitive unit tests.
+    Replaces server.time, ghost.time, and inputs.time so monotonic()/sleep()/time()/perf_counter()
+    advance deterministically without real wall-clock sleeps or scheduler jitter."""
+
+    _is_vclock = True
+
+    def __init__(self, start_mono: float | None = None, start_wall: float | None = None):
+        self._mono = float(_REAL_TIME.monotonic() if start_mono is None else start_mono)
+        self._wall = float(_REAL_TIME.time() if start_wall is None else start_wall)
+        self.sleeps: list[float] = []
+
+    def monotonic(self) -> float:
+        return self._mono
+
+    def perf_counter(self) -> float:
+        return self._mono
+
+    def time(self) -> float:
+        return self._wall
+
+    def sleep(self, seconds: float) -> None:
+        s = max(0.0, float(seconds))
+        self.sleeps.append(s)
+        if s > 0.0:
+            nxt_m = self._mono + s
+            self._mono = math.nextafter(self._mono, math.inf) if nxt_m == self._mono else nxt_m
+            nxt_w = self._wall + s
+            self._wall = math.nextafter(self._wall, math.inf) if nxt_w == self._wall else nxt_w
+
+    def advance(self, seconds: float) -> None:
+        """Simulate elapsed work (e.g. a slow AX call) without recording a sleep()."""
+        s = max(0.0, float(seconds))
+        if s > 0.0:
+            nxt_m = self._mono + s
+            self._mono = math.nextafter(self._mono, math.inf) if nxt_m == self._mono else nxt_m
+            nxt_w = self._wall + s
+            self._wall = math.nextafter(self._wall, math.inf) if nxt_w == self._wall else nxt_w
+
+    def reset_sleeps(self) -> None:
+        self.sleeps.clear()
+
+    def __getattr__(self, name: str):
+        return getattr(_REAL_TIME, name)
+
+
+def install_vclock(monkeypatch) -> VirtualClock:
+    """Swap server.time, ghost.time, inputs.time (and GhostClient default clock) to a VirtualClock."""
+    from t3cu import ghost, inputs, server
+    vc = VirtualClock()
+    monkeypatch.setattr(server, "time", vc)
+    monkeypatch.setattr(ghost, "time", vc)
+    monkeypatch.setattr(inputs, "time", vc)
+    orig_ghost_init = ghost.GhostClient.__init__
+
+    def _vc_ghost_init(self, owner=None, popen=subprocess.Popen, python=None, clock=None):
+        orig_ghost_init(self, owner=owner, popen=popen, python=python,
+                        clock=vc.monotonic if clock is None else clock)
+
+    monkeypatch.setattr(ghost.GhostClient, "__init__", _vc_ghost_init)
+    return vc
+
+
+@pytest.fixture
+def vclock(monkeypatch):
+    """Per-test VirtualClock fixture."""
+    return install_vclock(monkeypatch)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -41,7 +113,9 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("T3CU_OWNER", "tester")
     monkeypatch.setenv("T3CU_GHOST", "0")
     for var in ("T3CU_ALLOWLIST", "T3CU_ALLOW_APPS", "T3CU_BLOCK_APPS", "T3CU_AUTO_LOCK",
-                "T3CU_IDLE_MIN", "T3CU_IDLE_MAX", "T3CODE_THREAD_ID", "T3CODE_DESKTOP_HOST_SCOPE",
+                "T3CU_IDLE_MIN", "T3CU_IDLE_MAX", "T3CU_CLICK_SLEEP", "T3CU_CLICK_MOVE_SLEEP",
+                "T3CU_CLICK_HOLD", "T3CU_KEY_SLEEP",
+                "T3CODE_THREAD_ID", "T3CODE_DESKTOP_HOST_SCOPE",
                 "T3CODE_CLI_PATH", "T3CODE_MODEL", "T3CODE_PROVIDER_INSTANCE_ID"):
         monkeypatch.delenv(var, raising=False)
     from t3cu import t3link
@@ -55,11 +129,13 @@ def isolated_home(tmp_path, monkeypatch):
     rec = inputs.RecordingBackend()
     inputs.set_backend(rec)
     server.GHOST = None
+    server.clear_snapshot_cache()
     status.reset()
     yield rec
     status.reset()
     inputs.set_backend(None)
     server.GHOST = None
+    server.clear_snapshot_cache()
 
 
 REAL = {}  # unpatched originals, for tests of the real implementations
@@ -113,8 +189,8 @@ def no_real_ax_reads(monkeypatch):
     monkeypatch.setattr(ax, "dock_strip_rects", lambda pid: None)
     from t3cu import inputs
     REAL.setdefault("idle_seconds", inputs.idle_seconds)
-    t0 = __import__("time").monotonic()  # a real idle clock advances with time
-    monkeypatch.setattr(inputs, "idle_seconds", lambda: 100.0 + __import__("time").monotonic() - t0)
+    t0 = inputs.time.monotonic()  # a real idle clock advances with time
+    monkeypatch.setattr(inputs, "idle_seconds", lambda: 100.0 + inputs.time.monotonic() - t0)
     # No live event tap in unit tests: the human-input check uses the (mocked) idle clock unless a
     # test installs a HumanInputMonitor that it feeds itself.
     monkeypatch.setattr(inputs, "_monitor", None)

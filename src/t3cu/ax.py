@@ -9,12 +9,14 @@ import itertools
 import time
 
 import AppKit
+import CoreFoundation
 import Quartz
 from ApplicationServices import (
     AXUIElementCopyActionNames,
     AXUIElementCopyAttributeValue,
     AXUIElementCreateApplication,
     AXUIElementCreateSystemWide,
+    AXUIElementGetTypeID,
     AXUIElementIsAttributeSettable,
     AXUIElementPerformAction,
     AXUIElementSetAttributeValue,
@@ -149,14 +151,21 @@ def _cg_pids(on_screen_only: bool = True) -> list[int]:
     return out
 
 
+_APP_PID_HINT: dict[str, tuple[int, float]] = {}
+_APP_PID_HINT_TTL_S = 5.0
+_APP_PID_HINT_MAX = 64
+
+
 def _find_app_exact(q: str) -> dict | None:
     """Fast path for find_app: the ONE live process whose name is exactly q, or None.
 
     Candidates are the owners of on-screen windows (read live) and NSWorkspace's list (its
     names only pre-filter: that list is frozen in a process with no main run loop, so every
-    candidate is re-read live by pid). None when nothing matches or when two processes share
-    the name (Messages and its Assistant Extension): find_app then runs the complete search,
-    which prefers window owners in CoreGraphics order."""
+    candidate is re-read live by pid). When an app was launched after this process started and
+    its windows are off-screen/on another Space, a short-TTL PID hint is re-verified live via
+    _app_info(pid) so repeated calls don't scan every window on the Mac. None when nothing
+    matches or when two processes share the name (Messages and its Assistant Extension):
+    find_app then runs the complete search, which prefers window owners in CoreGraphics order."""
     hits: dict[int, dict] = {}
     for p in _cg_pids(on_screen_only=True):
         i = _app_info(p)
@@ -168,6 +177,17 @@ def _find_app_exact(q: str) -> dict | None:
             i = _app_info(p)
             if i and i["name"].lower() == q:
                 hits[p] = i
+    hint = _APP_PID_HINT.get(q)
+    if hint is not None:
+        hp, ts = hint
+        if (time.monotonic() - ts) > _APP_PID_HINT_TTL_S:
+            _APP_PID_HINT.pop(q, None)
+        elif hp not in hits:
+            hi = _app_info(hp)
+            if hi and hi["name"].lower() == q:
+                hits[hp] = hi
+            else:
+                _APP_PID_HINT.pop(q, None)
     return next(iter(hits.values())) if len(hits) == 1 else None
 
 
@@ -179,14 +199,25 @@ def find_app(name: str) -> dict:
     hit = _find_app_exact(q)
     if hit:
         return hit
-    pids = _cg_pids(on_screen_only=False)
-    seen = set(pids)
+    cg_pids = _cg_pids(on_screen_only=False)
+    cg_infos = [i for i in (_app_info(p) for p in cg_pids) if i and i["name"]]
+    # CG window owners precede NSWorkspace-only PIDs and exact-name has highest precedence, so an
+    # exact-name match among CG window owners is final without probing every NSWorkspace PID.
+    cg_exact = [i for i in cg_infos if i["name"].lower() == q]
+    if cg_exact:
+        if len(cg_exact) == 1:
+            _APP_PID_HINT[q] = (cg_exact[0]["pid"], time.monotonic())
+            while len(_APP_PID_HINT) > _APP_PID_HINT_MAX:
+                _APP_PID_HINT.pop(next(iter(_APP_PID_HINT)))
+        return cg_exact[0]
+    seen = set(cg_pids)
+    extra_pids: list[int] = []
     for ra in AppKit.NSWorkspace.sharedWorkspace().runningApplications():
         p = int(ra.processIdentifier())
         if p not in seen:
             seen.add(p)
-            pids.append(p)
-    infos = [i for i in (_app_info(p) for p in pids) if i and i["name"]]
+            extra_pids.append(p)
+    infos = cg_infos + [i for i in (_app_info(p) for p in extra_pids) if i and i["name"]]
     for pred in (lambda i: i["name"].lower() == q,
                  lambda i: i["bundle_id"].lower() == q,
                  lambda i: q in i["name"].lower()):
@@ -262,6 +293,8 @@ def is_overlay(w: dict) -> bool:
 DOCK_BUNDLE_ID = "com.apple.dock"
 DOCK_LAYER = 20            # kCGDockWindowLevel
 DOCK_FALLBACK_BAND = 120.0  # pt from a display's bottom/left/right edge, when the strip can't be read
+SCREENCAPTURE_BUNDLE_ID = "com.apple.screencaptureui"
+SCREENCAPTURE_BACKDROP_LAYER = 24  # kCGMainMenuWindowLevel
 MENU_BAR_MIN = 24.0
 MENU_BAR_MAX = 64.0
 MENU_BAR_FALLBACK = 44.0   # when NSScreen can't say: wide enough for a notched display's menu bar
@@ -304,6 +337,21 @@ def is_dock_backdrop(w: dict, info: dict | None, displays=None) -> bool:
     displays = display_rects() if displays is None else displays
     if not displays:
         return w["frame"][2] >= 640 and w["frame"][3] >= 480
+    return _covers_a_display(w["frame"], displays)
+
+
+def is_screencapture_backdrop(w: dict, info: dict | None, displays=None) -> bool:
+    """macOS's Screenshot daemon (com.apple.screencaptureui) keeps an untitled, full-display
+    layer-24 backdrop window over the main display. It is not a modal dialog over an app
+    window. Real Screenshot dialogs/HUDs (titled, smaller than a display, or at another layer)
+    are still reported, and unreadable display bounds fail closed (False). Pure given `displays`."""
+    if str((info or {}).get("bundle_id") or "").lower() != SCREENCAPTURE_BUNDLE_ID:
+        return False
+    if int(w.get("layer", 0)) != SCREENCAPTURE_BACKDROP_LAYER or (w.get("name") or "").strip():
+        return False
+    displays = display_rects() if displays is None else displays
+    if not displays:
+        return False
     return _covers_a_display(w["frame"], displays)
 
 
@@ -383,6 +431,21 @@ def app_at_point(gx: float, gy: float) -> dict | None:
     return None
 
 
+def _element_hash(el) -> int | None:
+    """Stable identity hash for an AX element: CFHash for real AXUIElementRef (matches CFEqual
+    across separate AX queries of the same sheet/window), id() for dict/mock fakes."""
+    if el is None:
+        return None
+    if isinstance(el, dict):
+        return id(el)
+    try:
+        if CoreFoundation.CFGetTypeID(el) == AXUIElementGetTypeID():
+            return int(CoreFoundation.CFHash(el))
+    except Exception:
+        pass
+    return id(el)
+
+
 def _win_record(w, refs=None) -> dict:
     f = frame(w)
     rec = {
@@ -391,6 +454,9 @@ def _win_record(w, refs=None) -> dict:
         "modal": bool(get(w, "AXModal") or False), "main": bool(get(w, "AXMain") or False),
         "focused": bool(get(w, "AXFocused") or False), "minimized": bool(get(w, "AXMinimized") or False),
     }
+    eh = _element_hash(w)
+    if eh is not None:
+        rec["el_hash"] = eh
     if refs is not None:
         rec["ref"] = refs.put(w)
     return rec
@@ -461,16 +527,53 @@ def looks_like_input_indicator(rec: dict, controls: list[tuple] | None) -> bool:
     return any(_orb(c) for c in controls) and all(_orb(c) or _blank(c) for c in controls)
 
 
+def _looks_like_standard_window(w, rec: dict, cg_layer: int = 0) -> bool:
+    """True when an AXWindow whose AppKit subrole is 'AXDialog' is actually an ordinary standard
+    document window (macOS AppKit reports AXSubrole='AXDialog' for background/untitled TextEdit
+    document windows even though they are non-modal layer-0 windows with enabled Close, Minimize
+    and Full-Screen titlebar controls and no default/cancel dialog buttons).
+
+    Fails closed (returns False, keeping is_dialog=True) if any of AXCloseButton, AXMinimizeButton
+    or AXFullScreenButton is missing, unreadable or disabled, or if AXModal is true, cg_layer > 0,
+    or AXDefaultButton/AXCancelButton is present. Two signals do NOT fail closed: an unmatched CG
+    frame defaults to layer 0 (required for include_cg=False and windows on another Space, such as
+    off-screen TextEdit documents), and a failed AXDefaultButton/AXCancelButton read returns None
+    from get() and is indistinguishable from absence."""
+    if rec.get("role") != "AXWindow" or rec.get("subrole") != "AXDialog":
+        return False
+    if rec.get("modal") or cg_layer > 0:
+        return False
+    if get(w, "AXDefaultButton") is not None or get(w, "AXCancelButton") is not None:
+        return False
+    for attr in ("AXCloseButton", "AXMinimizeButton", "AXFullScreenButton"):
+        btn = get(w, attr)
+        if btn is None or not bool(get(btn, "AXEnabled")):
+            return False
+    return True
+
+
+def _matched_cg_layer(rec_frame, cg_list: list[dict]) -> int:
+    if not rec_frame or not cg_list:
+        return 0
+    f = tuple(rec_frame)
+    return max((int(cw.get("layer", 0)) for cw in cg_list
+                if cw.get("frame") and _frame_match(tuple(cw["frame"]), f)), default=0)
+
+
 def list_windows(app: str | dict, refs=None, include_cg: bool = True) -> dict:
     """Every window of an app incl. sheets, dialogs and popups, with roles/titles/frames.
     `app`: a name (looked up with find_app) or the app info dict a guard already approved."""
     info = app if isinstance(app, dict) else find_app(app)
     ax = app_element(info["pid"])
+    cg_list = ([w for w in cg_windows(info["pid"]) if w["frame"][2] > 1 and w["frame"][3] > 1]
+               if include_cg else [])
     windows = []
     for w in get(ax, "AXWindows") or []:
         rec = _win_record(w, refs)
         rec["is_dialog"] = rec["subrole"] in DIALOG_SUBROLES or rec["modal"]
-        if rec["is_dialog"] and _could_be_input_indicator(rec) and looks_like_input_indicator(rec, _controls(w)):
+        if rec["is_dialog"] and _looks_like_standard_window(w, rec, _matched_cg_layer(rec["frame"], cg_list)):
+            rec["is_dialog"] = False
+        elif rec["is_dialog"] and _could_be_input_indicator(rec) and looks_like_input_indicator(rec, _controls(w)):
             rec["is_dialog"], rec["input_indicator"] = False, True
         sheets = []
         for ch in get(w, "AXChildren") or []:
@@ -487,7 +590,7 @@ def list_windows(app: str | dict, refs=None, include_cg: bool = True) -> dict:
     if focused is not None:
         out["focused_window"] = text(get(focused, "AXTitle"))
     if include_cg:
-        out["cg_windows"] = [w for w in cg_windows(info["pid"]) if w["frame"][2] > 1 and w["frame"][3] > 1]
+        out["cg_windows"] = cg_list
     return out
 
 
@@ -729,15 +832,23 @@ def text_state(pid: int) -> dict | None:
 
 
 def text_state_of(el) -> dict | None:
-    """text_state for a given element (a ref), focused or not: same keys, same privacy."""
+    """text_state for a given element (a ref), focused or not: same keys, same privacy.
+    AXSecureTextField is never read (neither AXValue nor selection)."""
     import hashlib
     if el is None:
         return None
+    role = text(get(el, "AXRole"))
+    subrole = text(get(el, "AXSubrole"))
+    if role == "AXSecureTextField" or subrole == "AXSecureTextField":
+        win = get(el, "AXWindow")
+        return {"role": "AXSecureTextField",
+                "window": text(get(win, "AXTitle")) if win is not None else None,
+                "value_digest": None, "value_len": None, "selection": None, "caret_rect": None}
     v = get(el, "AXValue")
     sval = v if isinstance(v, str) else (str(v) if v is not None else None)
     rng = _range_of(get(el, "AXSelectedTextRange"))
     win = get(el, "AXWindow")
-    return {"role": text(get(el, "AXRole")),
+    return {"role": role,
             "window": text(get(win, "AXTitle")) if win is not None else None,
             "value_digest": hashlib.sha1(sval.encode("utf-8", "replace")).hexdigest()[:12] if sval is not None else None,
             "value_len": len(sval) if sval is not None else None,
@@ -871,9 +982,9 @@ def _match_window_id(win, cg: list[dict], require_title: bool = False) -> int | 
         f, t = frame(win), text(get(win, "AXTitle"))
         if f is None:
             return None
-        wins = sorted(cg, key=lambda w: w["layer"] != 0)
+        wins = sorted(cg, key=lambda w: w.get("layer", 0) != 0)
         hits = [w for w in wins if _frame_match(tuple(w["frame"]), f)]
-        named = [w for w in hits if t and w["name"] == t]
+        named = [w for w in hits if t and (w.get("name") or w.get("title") or "") == t]
         pick = named if require_title else (named or hits)
         return pick[0]["window_id"] if pick else None
     except Exception:
@@ -939,31 +1050,107 @@ def normal_window_count(pid: int) -> int:
                 if w["layer"] == 0 and w["frame"][2] > 20 and w["frame"][3] > 20 and w.get("alpha", 1.0) > 0])
 
 
-def window_snapshot(pid: int) -> dict[str, dict]:
-    """Keyed snapshot of an app's AX windows, sheets and CG windows, for before/after diffs."""
+def _sheet_count(w) -> int:
+    """Number of AXSheets attached to AXWindow `w`. Prefers AXSheets (1 AX call) over walking
+    every child in AXChildren."""
+    sh = get(w, "AXSheets")
+    if sh is not None:
+        return len(sh)
+    return sum(1 for ch in (get(w, "AXChildren") or []) if text(get(ch, "AXRole")) == "AXSheet")
+
+
+def window_sheet_count(pid: int) -> tuple[int, int, frozenset[int]]:
+    """Cheap poll signal for event-driven settle: (AX window count, AX sheet count, on-screen CG
+    window ids) for `pid`."""
+    ax_el = app_element(pid)
+    wins = list(get(ax_el, "AXWindows") or [])
+    sheets = sum(_sheet_count(w) for w in wins)
+    cg_ids = frozenset(w["window_id"] for w in cg_windows(pid)
+                       if w["frame"][2] > 1 and w["frame"][3] > 1)
+    return (len(wins), sheets, cg_ids)
+
+
+def _match_rec_wid(rec_frame, title: str, cg_list: list[dict], *,
+                   prefer_raised: bool = False, exclude_wid: int | None = None) -> int | None:
+    """Match an AX window/sheet record's frame against a CG window list (as _match_window_id does)."""
+    if not rec_frame or not cg_list:
+        return None
+    f = tuple(rec_frame)
+    pool = [w for w in cg_list if w["window_id"] != exclude_wid]
+    wins = sorted(pool, key=lambda w: (w.get("layer", 0) == 0) if prefer_raised else (w.get("layer", 0) != 0))
+    hits = [w for w in wins if _frame_match(tuple(w["frame"]), f)]
+    named = [w for w in hits if title and (w.get("name") or w.get("title") or "") == title]
+    pick = named or hits
+    return pick[0]["window_id"] if pick else None
+
+
+def _window_snapshot_impl(pid: int) -> tuple[dict[str, dict], tuple[int, int, frozenset[int]]]:
+    """Build window_snapshot(pid) AND the matching window_sheet_count(pid) signature in one pass."""
     snap: dict[str, dict] = {}
-    ax = app_element(pid)
+    ax_el = app_element(pid)
+    wins = list(get(ax_el, "AXWindows") or [])
+    cg_list = [w for w in cg_windows(pid) if w["frame"][2] > 1 and w["frame"][3] > 1]
+    cg_ids = frozenset(w["window_id"] for w in cg_list)
     indicator_frames = set()
-    for w in get(ax, "AXWindows") or []:
+    raw_sheets = 0
+    for w in wins:
         rec = _win_record(w)
         key = f"ax|{rec['role']}|{rec['subrole']}|{rec['title']}|{rec['frame']}"
         rec["is_dialog"] = rec["subrole"] in DIALOG_SUBROLES or rec["modal"]
-        if rec["is_dialog"] and _could_be_input_indicator(rec) and looks_like_input_indicator(rec, _controls(w)):
+        if rec["is_dialog"] and _looks_like_standard_window(w, rec, _matched_cg_layer(rec["frame"], cg_list)):
+            rec["is_dialog"] = False
+        elif rec["is_dialog"] and _could_be_input_indicator(rec) and looks_like_input_indicator(rec, _controls(w)):
             indicator_frames.add(tuple(round(v) for v in rec["frame"]))
             continue  # neither a dialog nor a new window the action caused
+        w_wid = _match_rec_wid(rec["frame"], rec["title"], cg_list, prefer_raised=rec["is_dialog"])
+        if w_wid is not None:
+            rec["window_id"] = w_wid
         snap[key] = rec
-        for ch in get(w, "AXChildren") or []:
+        sh_attr = get(w, "AXSheets")
+        children = get(w, "AXChildren") or []
+        win_sheets = 0
+        for ch in children:
             if text(get(ch, "AXRole")) == "AXSheet":
+                win_sheets += 1
                 s = _win_record(ch)
                 s["is_dialog"] = True
                 s["parent_window"] = rec["title"]
+                s["parent_window_id"] = w_wid
+                s_wid = _match_rec_wid(s["frame"], s["title"], cg_list, prefer_raised=True, exclude_wid=w_wid)
+                if s_wid is not None:
+                    s["window_id"] = s_wid
                 snap[f"sheet|{rec['title']}|{s['title']}|{s['frame']}"] = s
-    for w in cg_windows(pid):
-        if w["frame"][2] > 1 and w["frame"][3] > 1 and tuple(round(v) for v in w["frame"]) not in indicator_frames:
+        raw_sheets += len(sh_attr) if sh_attr is not None else win_sheets
+    for w in cg_list:
+        if tuple(round(v) for v in w["frame"]) not in indicator_frames:
             snap[f"cg|{w['window_id']}"] = {"cg": True, "title": w["name"], "layer": w["layer"],
                                             "frame": w["frame"], "window_id": w["window_id"],
                                             "is_dialog": w["layer"] > 0}
+    return snap, (len(wins), raw_sheets, cg_ids)
+
+
+_LAST_SNAP_SIG: dict[int, tuple[int, tuple[int, int, frozenset[int]]]] = {}
+
+
+def window_snapshot(pid: int) -> dict[str, dict]:
+    """Keyed snapshot of an app's AX windows, sheets and CG windows, for before/after diffs."""
+    snap, sig = _window_snapshot_impl(pid)
+    _LAST_SNAP_SIG[pid] = (id(snap), sig)
+    if len(_LAST_SNAP_SIG) > 64:
+        _LAST_SNAP_SIG.pop(next(iter(_LAST_SNAP_SIG)))
     return snap
+
+
+_DEFAULT_WINDOW_SNAPSHOT = window_snapshot
+
+
+def sig_of_snapshot(pid: int, snap: dict) -> object:
+    """Cheap poll signature matching `snap` returned by window_snapshot(pid), with zero extra AX calls."""
+    if window_snapshot is _DEFAULT_WINDOW_SNAPSHOT:
+        hit = _LAST_SNAP_SIG.get(pid)
+        if hit is not None and hit[0] == id(snap):
+            return hit[1]
+    return frozenset(snap.keys())
 
 
 # Hosts whose windows are dialogs for whatever app asked: open/save panels, permission and
@@ -982,6 +1169,7 @@ def external_popup_snapshot(exclude_pids=(), target_frame=None, front_pid: int |
     exclude = {int(p) for p in exclude_pids if p}
     ignored = _ignored_pids()
     infos: dict[int, dict] = {}
+    displays = None
     snap: dict[str, dict] = {}
     for w in cg_windows():
         wpid = int(w["pid"])
@@ -994,6 +1182,11 @@ def external_popup_snapshot(exclude_pids=(), target_frame=None, front_pid: int |
             infos[wpid] = _app_info(wpid) or {}
         info = infos[wpid]
         bid_l = (info.get("bundle_id") or "").lower()
+        if bid_l == SCREENCAPTURE_BUNDLE_ID and int(w.get("layer", 0)) == SCREENCAPTURE_BACKDROP_LAYER and not (w.get("name") or "").strip():
+            if displays is None:
+                displays = display_rects()
+            if is_screencapture_backdrop(w, info, displays):
+                continue
         host = any(t in owner_l or t in bid_l for t in EXTERNAL_DIALOG_TOKENS)
         overlaps = bool(target_frame) and _intersects(w["frame"], target_frame)
         modal = w["layer"] > 0 and overlaps and (not front_pid or wpid != int(front_pid))
@@ -1047,8 +1240,13 @@ def _norm_role(role: str) -> str:
 
 def element_record(el, refs: RefStore | None = None) -> dict:
     f = frame(el)
-    rec = {"role": text(get(el, "AXRole")), "subrole": text(get(el, "AXSubrole"))}
+    role = text(get(el, "AXRole"))
+    subrole = text(get(el, "AXSubrole"))
+    secure = role == "AXSecureTextField" or subrole == "AXSecureTextField"
+    rec = {"role": role, "subrole": subrole}
     for a in ("AXTitle", "AXDescription", "AXValue", "AXHelp", "AXIdentifier", "AXPlaceholderValue"):
+        if secure and a == "AXValue":
+            continue
         t = text(get(el, a))
         if t:
             rec[a[2:].lower()] = t
@@ -1106,14 +1304,32 @@ def find_elements(app: str | dict, role: str = "", text_q: str = "", window: str
             break
         if has_filter and depth > 0:
             ok = True
+            r_el = None
+            sr_el = None
             if want_role:
-                r = text(get(el, "AXRole"))
-                if r.lower() != want_role and text(get(el, "AXSubrole")).lower() != want_role:
-                    ok = False
+                r_el = text(get(el, "AXRole"))
+                if r_el.lower() != want_role:
+                    sr_el = text(get(el, "AXSubrole"))
+                    if sr_el.lower() != want_role:
+                        ok = False
             if ok and identifier:
                 ok = text(get(el, "AXIdentifier")) == identifier
             if ok and q:
-                ok = any(q in text(get(el, a), 500).lower() for a in TEXT_ATTRS)
+                matched_q = False
+                for a in TEXT_ATTRS:
+                    if a == "AXValue":
+                        if r_el is None:
+                            r_el = text(get(el, "AXRole"))
+                        if r_el == "AXSecureTextField":
+                            continue
+                        if sr_el is None:
+                            sr_el = text(get(el, "AXSubrole"))
+                        if sr_el == "AXSecureTextField":
+                            continue
+                    if q in text(get(el, a), 500).lower():
+                        matched_q = True
+                        break
+                ok = matched_q
             if ok:
                 rec = element_record(el, refs)
                 rec["window"] = wtitle

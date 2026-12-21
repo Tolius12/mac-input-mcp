@@ -118,7 +118,8 @@ def te_docs() -> dict:
                 area = el
             else:
                 stack.extend(ax.get(el, "AXChildren") or [])
-        cgw = next((w for w in cg if w["layer"] == 0 and ax._frame_match(w["frame"], a["frame"])), None)
+        cgw = (next((w for w in cg if w["layer"] == 0 and ax._frame_match(w["frame"], a["frame"])), None)
+               or next((w for w in cg if w["layer"] == 0 and a["title"] and w["name"] == a["title"]), None))
         out[a["title"]] = (a, area, cgw and cgw["window_id"])
     return out
 
@@ -132,20 +133,102 @@ def value(area) -> str:
 @contextlib.contextmanager
 def scratch_textedit(mark: str, bounds=(140, 180, 740, 580)):
     """A new TextEdit document holding `mark`, made through AppleScript (no activation).
-    Yields (title, text area, CG window id); closes it unsaved afterwards."""
-    before = set(te_docs()) if _textedit_running() else set()
-    osa(f'tell application "TextEdit" to make new document with properties {{text:"{mark} "}}')
-    time.sleep(0.8)
-    names = ", ".join(json.dumps(t) for t in before) or '""'
-    osa(f'tell application "TextEdit" to set bounds of (first window whose name is not in {{{names}}}) '
-        f'to {{{", ".join(str(b) for b in bounds)}}}')
-    docs = te_docs()
-    title = next(t for t in docs if t not in before)
+    Yields (title, text area, CG window id); tracks ONLY the exact document created by this
+    helper (by its window id and unique marker text) and closes ONLY that document unsaved
+    afterwards, leaving every pre-existing or user-opened document untouched."""
+    owned_wid: int | None = None
+    owned_title = ""
+    bounds_set = False
+    bounds_s = ", ".join(str(b) for b in bounds)
+    create_script = (
+        'tell application "TextEdit"\n'
+        f'  set d to make new document with properties {{text:{json.dumps(mark + " ")}}}\n'
+        '  set docName to name of d\n'
+        '  set winId to ""\n'
+        '  repeat with w in windows\n'
+        '    try\n'
+        f'      if (name of (document of w) is docName) and ((text of (document of w) as text) contains {json.dumps(mark)}) then\n'
+        '        set winId to (id of w as text)\n'
+        f'        set bounds of w to {{{bounds_s}}}\n'
+        '        exit repeat\n'
+        '      end if\n'
+        '    end try\n'
+        '  end repeat\n'
+        '  return "id:" & winId & tab & "name:" & docName\n'
+        'end tell'
+    )
     try:
-        yield title, docs[title][1], docs[title][2]
+        created_out = osa(create_script)
+        if created_out and "\t" in created_out:
+            wid_part, name_part = created_out.split("\t", 1)
+            wid_s = wid_part.removeprefix("id:").strip()
+            if wid_s.isdigit():
+                owned_wid = int(wid_s)
+                bounds_set = True
+            name_s = name_part.removeprefix("name:").strip()
+            if name_s:
+                owned_title = name_s
+        time.sleep(0.8)
+        docs = te_docs()
+        match = None
+        if owned_wid is not None:
+            match = next(((t, rec) for t, rec in docs.items() if rec[2] == owned_wid), None)
+        if match is None and owned_title:
+            rec = docs.get(owned_title)
+            if rec is not None and rec[1] is not None and mark in value(rec[1]):
+                match = (owned_title, rec)
+        if match is None:
+            match = next(
+                ((t, rec) for t, rec in docs.items() if rec[1] is not None and mark in value(rec[1])),
+                None,
+            )
+        if match is None:
+            raise RuntimeError(f"scratch TextEdit document holding {mark!r} was not found")
+        title, (_a, area, wid) = match
+        owned_title = title
+        if owned_wid is None and wid is not None:
+            owned_wid = wid
+        if not bounds_set:
+            if owned_wid is not None:
+                osa(f'tell application "TextEdit" to set bounds of (first window whose id is {owned_wid}) '
+                    f'to {{{bounds_s}}}')
+            else:
+                osa(f'tell application "TextEdit" to set bounds of (first window whose name is {json.dumps(title)}) '
+                    f'to {{{bounds_s}}}')
+            time.sleep(0.15)
+            docs = te_docs()
+            if owned_wid is not None:
+                refreshed = next(((t, rec) for t, rec in docs.items() if rec[2] == owned_wid), None)
+            else:
+                refreshed = (title, docs[title]) if title in docs else None
+            if refreshed is not None:
+                title, (_a, area, wid) = refreshed
+                owned_title = title
+                if owned_wid is None and wid is not None:
+                    owned_wid = wid
+        yield title, area, wid if wid is not None else owned_wid
     finally:
-        osa(f'tell application "TextEdit" to close (every window whose name is {json.dumps(title)}) saving no')
-        log("cleanup_scratch_doc", title not in te_docs(), doc=title)
+        closed: list = []
+        leaked: list = []
+        if _textedit_running():
+            cur = te_docs()
+            if owned_wid is not None:
+                osa(f'tell application "TextEdit" to close (every window whose id is {owned_wid}) saving no')
+                closed.append(owned_title or f"id:{owned_wid}")
+                remaining = te_docs()
+                if any(rec[2] == owned_wid for rec in remaining.values()):
+                    leaked.append(owned_title or f"id:{owned_wid}")
+            else:
+                target_titles = [
+                    t for t, (_a, a_el, _w) in cur.items()
+                    if a_el is not None and mark in value(a_el)  # marker text only: a title alone is not proof
+                ]
+                for t in target_titles:
+                    osa(f'tell application "TextEdit" to close (every window whose name is {json.dumps(t)}) saving no')
+                    closed.append(t)
+                remaining = te_docs()
+                leaked = [t for t in target_titles if t in remaining]
+        log("cleanup_scratch_doc", not leaked, doc=owned_title, wid=owned_wid, closed=closed, leaked=leaked)
 
 
 def _textedit_running() -> bool:

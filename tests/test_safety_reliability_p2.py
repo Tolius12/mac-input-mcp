@@ -43,13 +43,8 @@ def test_ax_mode_stop_during_the_snapshot_phase_refuses_before_the_write(te, iso
 # --- safety-2: external windows of guarded apps are reported without their titles -------------
 
 def test_external_window_of_a_guarded_app_is_reported_without_its_title(desk, isolated_home, monkeypatch):
-    phase = {"n": 0}
     real_ext = REAL["external_popup_snapshot"]
-
-    def ext(**k):
-        phase["n"] += 1
-        return real_ext(**k)
-    monkeypatch.setattr(ax, "external_popup_snapshot", ext)
+    monkeypatch.setattr(ax, "external_popup_snapshot", real_ext)
     monkeypatch.setattr(ax, "window_frame", lambda pid, wid: [-1187.0, -1042.0, 1904.0, 1034.0])
     term_win = {"window_id": 4401, "pid": TERM["pid"], "owner": "Terminal", "name": "zsh — ~/bank-secrets",
                 "layer": 3, "frame": [-1000.0, -900.0, 600.0, 400.0], "on_screen": True, "alpha": 1.0,
@@ -57,7 +52,7 @@ def test_external_window_of_a_guarded_app_is_reported_without_its_title(desk, is
     panel = {"window_id": 4402, "pid": 990310, "owner": "Open and Save Panel Service", "name": "Save As",
              "layer": 0, "frame": [-900.0, -800.0, 500.0, 300.0], "on_screen": True, "alpha": 1.0, "sharing": 1}
     monkeypatch.setattr(ax, "cg_windows", lambda pid=None, on_screen_only=True:
-                        [term_win, panel] if phase["n"] >= 2 else [])
+                        [term_win, panel] if any(e[:2] == ("mouse", "up") for e in isolated_home.events) else [])
     infos = {TERM["pid"]: TERM, 990310: {"pid": 990310, "name": "Open and Save Panel Service",
                                          "bundle_id": "com.apple.appkit.xpc.openAndSavePanelService"}}
     monkeypatch.setattr(ax, "_app_info", lambda pid: infos.get(pid))
