@@ -271,6 +271,11 @@ class GhostClient:
                 )
                 if not already_there:
                     self._last_point = pt
+                    if op == "move" and gs is not None and dur > 0:
+                        # Batch moves must budget for the helper's timer and display refresh.
+                        # The first point appears without a glide, but AppKit must start first.
+                        # This is a timing allowance, not confirmation from the display.
+                        dur = max(dur + 0.050, 0.300 if self._arrive_at == 0 else 0.0)
                     self._arrive_at = now + dur
                 self.shown_at = now
             elif op == "hide":

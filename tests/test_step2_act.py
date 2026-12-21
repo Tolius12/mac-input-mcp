@@ -2731,3 +2731,22 @@ def test_live_fix2_act_happy_path_not_refused_on_real_textedit_axdialog_window(
     assert res_dlg["completed"] == 0
     assert "ATTENTION" in res_dlg["reason"]
     assert "Save" in res_dlg["reason"]
+
+
+def test_batch_pointer_allows_startup_and_refresh_without_delaying_parked_moves(monkeypatch):
+    from io import BytesIO
+    from types import SimpleNamespace
+    from t3cu import ghost
+
+    monkeypatch.setenv("T3CU_GHOST", "1")
+    now = [1.0]
+    proc = SimpleNamespace(stdin=BytesIO(), poll=lambda: None)
+    client = ghost.GhostClient(popen=lambda *a, **kw: proc, clock=lambda: now[0])
+    assert client.move(10, 20, glide_s=ghost.BATCH_GLIDE_S)
+    assert client.glide_remaining() >= 0.29
+    now[0] += 1
+    assert client.move(30, 40, glide_s=ghost.BATCH_GLIDE_S)
+    assert client.glide_remaining() == pytest.approx(ghost.BATCH_GLIDE_S + 0.05)
+    now[0] += 1
+    assert client.move(30, 40, glide_s=ghost.BATCH_GLIDE_S)
+    assert client.glide_remaining() == 0
